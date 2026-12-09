@@ -10,6 +10,21 @@
         android:paddingStart="@dimen/activity_margin"
         android:paddingTop="@dimen/activity_margin"
         android:paddingEnd="@dimen/activity_margin">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/call_contact"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/call"
+            android:textAllCaps="false" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/preferred_language"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:textAllCaps="false" />
         <org.fossify.commons.views.MyTextView
             android:id="@+id/ringtone_heading"
             android:layout_width="match_parent"

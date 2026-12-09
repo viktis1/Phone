@@ -94,7 +94,7 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
                     library.draft(uid)
                 }
                 ensureActive()
-                draft.value = saved
+                draft.value = saved.copy(language = preferredLanguage(saved.contactUri))
                 loaded.value = true
                 status.value = "Choose a contact to get started."
                 loadVoices()
@@ -133,12 +133,21 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
         val current = draft.value ?: return
         val keepVoice = Voice(current.voiceId, "", emptyList()).isAvailableForRecipient(contact.name)
         saveDraft(current.copy(contactUri = contact.lookupUri.toString(), contactName = contact.name,
+            language = preferredLanguage(contact.lookupUri.toString()),
             voiceId = if (keepVoice) current.voiceId else "",
             clipId = if (keepVoice) current.clipId else ""))
     }
 
+    fun preferredLanguage(uri: String) = ContactLanguage(getApplication()).get(uri)
+
+    fun setPreferredLanguage(uri: String, language: String) {
+        ContactLanguage(getApplication()).set(uri, language)
+        if (draft.value?.contactUri == uri) saveDraft(draft.value!!.copy(language = language))
+    }
+
     fun selectLanguage(language: String) {
-        saveDraft((draft.value ?: return).copy(language = language))
+        val current = draft.value ?: return
+        setPreferredLanguage(current.contactUri, language)
     }
 
     fun selectVoice(voice: Voice, clip: VoiceClip? = null) {
@@ -237,7 +246,7 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
         if (contact.name.isBlank()) { status.value = "Give this contact a name first."; return }
         val item = RingtoneItem(UUID.randomUUID().toString(), uid, contact.lookupUri.toString(),
             contact.name, voice.id, voice.name, clip.id, clip.name,
-            language = draft.value?.language ?: "auto")
+            language = preferredLanguage(contact.lookupUri.toString()))
         saving.value = true
         operation {
             library.put(item) // Commit the complete request before any network side effect.
@@ -269,6 +278,7 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
         operation {
             check(auth.currentUser?.uid == item.uid)
             val next = item.copy(id = UUID.randomUUID().toString(), created = System.currentTimeMillis(),
+                language = preferredLanguage(item.contactUri),
                 stage = "submitting", route = "", detail = "", mediaUri = "", resumeStage = "", generationStatusJson = "")
             // A new UUID needs new server URLs.
             val normalized = next.id.replace("-", "")

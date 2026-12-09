@@ -35,6 +35,8 @@ class IncomingCallWorker(context: Context, params: WorkerParameters) : Coroutine
                 } else emptyList()
                 calls.recordCompleted(call) { saved, contact ->
                     planCallGeneration(saved, contact?.uri.orEmpty(), contact?.name.orEmpty(), user?.uid, voices)
+                        .let { plan -> plan.copy(item = plan.item?.copy(language =
+                            ContactLanguage(applicationContext).get(contact?.uri.orEmpty()))) }
                 }
             }
             for (snapshot in calls.pending()) {

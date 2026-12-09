@@ -3,6 +3,12 @@ package org.fossify.phone.ringtones
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.view.View
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.fossify.commons.helpers.ContactsHelper
+import org.fossify.phone.extensions.startCallWithConfirmationCheck
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.button.MaterialButton
 import com.google.firebase.auth.FirebaseAuth
@@ -33,6 +39,26 @@ internal class ContactRingtoneDialog(
 
     init {
         binding.ringtoneName.text = contact.ringtoneName
+        binding.preferredLanguage.setOnClickListener {
+            val codes = contactLanguageCodes()
+            controller.host.getAlertDialogBuilder()
+                .setTitle("Preferred ringtone language")
+                .setSingleChoiceItems(codes.map(::contactLanguageName).toTypedArray(),
+                    codes.indexOf(model.preferredLanguage(contact.lookupUri.toString()))) { chooser, index ->
+                    model.setPreferredLanguage(contact.lookupUri.toString(), codes[index])
+                    chooser.dismiss()
+                    refresh()
+                }.setNegativeButton(R.string.cancel, null).showPhoneDialog()
+        }
+        binding.callContact.setOnClickListener {
+            controller.host.lifecycleScope.launch {
+                val resolved = withContext(Dispatchers.IO) {
+                    ContactsHelper(controller.host).getContactFromUri(contact.lookupUri)
+                } ?: return@launch
+                dismiss()
+                controller.host.startCallWithConfirmationCheck(resolved)
+            }
+        }
         binding.record.setOnClickListener { requestRecording() }
         binding.playRingtone.setOnClickListener {
             togglePreview(Preview.RINGTONE) { audio.playContact(contact) }
@@ -111,6 +137,8 @@ internal class ContactRingtoneDialog(
         val uploaded = uploadItem?.stage == "uploaded"
         val failed = uploadFailed || uploadItem?.stage == "failed"
         binding.apply {
+            preferredLanguage.text = "Preferred language: ${contactLanguageName(model.preferredLanguage(contact.lookupUri.toString()))}"
+            updateActionColor(preferredLanguage)
             uploadProgress.visibility = if (uploading || processing) View.VISIBLE else View.GONE
             upload.setIconResource(when {
                 uploaded -> org.fossify.commons.R.drawable.ic_check_vector
@@ -147,6 +175,7 @@ internal class ContactRingtoneDialog(
             playRingtone.isEnabled = !recording && !stopping
             playRecording.isEnabled = hasRecording && !recording && !stopping
             upload.isEnabled = hasRecording && !recording && !stopping && signedIn && !uploading && !processing
+            updateActionColor(callContact)
             updateActionColor(playRingtone, ringtonePlaying)
             updateActionColor(playRecording, recordingPlaying)
             updateActionColor(record, recording)
