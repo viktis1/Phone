@@ -42,11 +42,11 @@ data class RingtoneItem(
         detail = if (contactUri.isBlank()) "Downloaded. Choose a contact to finish assignment." else "",
         resumeStage = ""
     )
-    val active get() = stage in setOf("submitting", "awaiting_worker", "queued", "running", "downloading", "assigning", "uploading")
+    val active get() = stage in setOf("submitting", "awaiting_worker", "queued", "running", "downloading", "assigning", "uploading", "processing_voice")
     val label get() = when (stage) {
         "submitting" -> "Waiting to submit"
         "awaiting_worker" -> "Waiting for the server"
-        "queued" -> "Queued"
+        "queued" -> "Waiting for GPU capacity"
         "running" -> "Generating"
         "ready" -> "Ready to download"
         "downloading" -> "Downloading"
@@ -54,7 +54,8 @@ data class RingtoneItem(
         "assigning" -> "Assigning"
         "assigned" -> "Assigned to ${contactName}"
         "uploading" -> "Uploading voice recording"
-        "uploaded" -> "Voice recording uploaded"
+        "processing_voice" -> "Processing voice"
+        "uploaded" -> "Ready"
         "failed" -> "Needs attention"
         else -> stage
     }

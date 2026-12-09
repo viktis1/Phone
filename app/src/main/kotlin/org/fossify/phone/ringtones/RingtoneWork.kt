@@ -32,7 +32,7 @@ object RingtoneWork {
         "submitting", "awaiting_worker", "queued", "running" -> "generate"
         "downloading" -> "download"
         "assigning" -> "assign"
-        "uploading" -> "upload"
+        "uploading", "processing_voice" -> "upload"
         else -> null
     }
 
@@ -43,7 +43,7 @@ object RingtoneWork {
             .setConstraints(Constraints.Builder().apply {
                 if (action != "assign") setRequiredNetworkType(NetworkType.CONNECTED)
             }.build())
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
             .addTag("ringtone:${item.uid}")
             .build()
         return WorkManager.getInstance(context).enqueueUniqueWork("phone-ringtone:${item.uid}:${item.id}:$action",
@@ -82,6 +82,7 @@ class RingtoneWorker(context: Context, params: WorkerParameters) : CoroutineWork
         try {
             when (action) {
                 "generate" -> {
+                    var pollDelay = 4_000L
                     val finished = advanceGeneration(item,
                         submit = { request ->
                             submitGeneration(request, api::generate) { pending ->
@@ -92,7 +93,7 @@ class RingtoneWorker(context: Context, params: WorkerParameters) : CoroutineWork
                         },
                         status = { job -> checkAccount(); api.status(job) },
                         save = { change -> library.update(uid, id, change) },
-                        pause = { delay(4_000) })
+                        pause = { delay(pollDelay); pollDelay = (pollDelay * 2).coerceAtMost(30_000) })
                     if (finished) {
                         library.get(uid, id)?.let { RingtoneWork.enqueue(applicationContext, it) }
                         Result.success()
@@ -134,15 +135,22 @@ class RingtoneWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     val file = File(item.recordingPath)
                     check(file.isFile) { "Recording is no longer available." }
                     checkAccount()
-                    // The snapshot is unique locally; GCP keeps one overwriteable object per contact.
+                    if (item.stage == "uploading") {
+                    // Retries reuse both the immutable snapshot and recording UUID.
                     val remoteName = contactRecordingFile(applicationContext.filesDir, item.contactName).name
                     val upload = FirebaseStorage.getInstance(applicationContext.getString(R.string.upload_bucket_url))
-                        .reference.child("users/$uid/$remoteName").putFile(Uri.fromFile(file),
+                        .reference.child("users/$uid/${item.id}/$remoteName").putFile(Uri.fromFile(file),
                             StorageMetadata.Builder().setContentType("audio/wav")
                                 .setCustomMetadata("uuid", item.id).build())
                     try { upload.await() } catch (e: CancellationException) { upload.cancel(); throw e }
-                    library.update(uid, id) { it.copy(stage = "uploaded", detail = "Refresh voices once the server has processed this recording.") }
-                    Result.success()
+                    item = library.update(uid, id) { it.copy(stage = "processing_voice", detail = "Waiting for voice language detection.") }
+                    }
+                    val ready = api.voices().filter { it.category == "Your Uploads" }
+                        .flatMap { it.clips }.any { it.id == item.id && it.ready }
+                    if (ready) {
+                        library.update(uid, id) { it.copy(stage = "uploaded", detail = "", resumeStage = "") }
+                        Result.success()
+                    } else Result.retry()
                 }
                 else -> Result.failure()
             }

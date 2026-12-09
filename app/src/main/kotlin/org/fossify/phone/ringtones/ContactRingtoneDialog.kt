@@ -107,10 +107,11 @@ internal class ContactRingtoneDialog(
         val uploadItem = model.items.value.orEmpty().firstOrNull { it.id == uploadId }
         if (preparingUpload && uploadItem?.stage == "uploading") preparingUpload = false
         val uploading = preparingUpload || (uploadId != null && uploadItem == null) || uploadItem?.stage == "uploading"
+        val processing = uploadItem?.stage == "processing_voice"
         val uploaded = uploadItem?.stage == "uploaded"
         val failed = uploadFailed || uploadItem?.stage == "failed"
         binding.apply {
-            uploadProgress.visibility = if (uploading) View.VISIBLE else View.GONE
+            uploadProgress.visibility = if (uploading || processing) View.VISIBLE else View.GONE
             upload.setIconResource(when {
                 uploaded -> org.fossify.commons.R.drawable.ic_check_vector
                 failed -> android.R.drawable.ic_dialog_alert
@@ -135,14 +136,17 @@ internal class ContactRingtoneDialog(
                 !signedIn -> R.string.contact_audio_upload_sign_in
                 else -> null
             }
-            recordingSummary.visibility = if (summary == null) View.GONE else View.VISIBLE
+            recordingSummary.visibility = if (summary == null && !processing && !uploading && !uploaded) View.GONE else View.VISIBLE
+            if (processing) recordingSummary.setText(R.string.voice_processing)
+            else if (uploading) recordingSummary.setText(R.string.voice_uploading)
+            else if (uploaded) recordingSummary.setText(R.string.voice_ready)
             summary?.let(recordingSummary::setText)
             playRingtone.setText(if (ringtonePlaying) R.string.contact_audio_stop_ringtone else R.string.contact_audio_play_ringtone)
             playRecording.setText(if (recordingPlaying) R.string.contact_audio_stop_playback else R.string.contact_audio_play_recording)
             record.isEnabled = !stopping && !uploading
             playRingtone.isEnabled = !recording && !stopping
             playRecording.isEnabled = hasRecording && !recording && !stopping
-            upload.isEnabled = hasRecording && !recording && !stopping && signedIn && !uploading
+            upload.isEnabled = hasRecording && !recording && !stopping && signedIn && !uploading && !processing
             updateActionColor(playRingtone, ringtonePlaying)
             updateActionColor(playRecording, recordingPlaying)
             updateActionColor(record, recording)

@@ -173,9 +173,30 @@ class RingtoneApiTest {
         assertFalse(fields.containsKey("llama_status"))
     }
 
+    @Test fun currentStagesDriveProgressAndSurviveRestore() {
+        val result = GenerationStatus.fromJson(JSONObject("""{"status":"queued","llm_translate_status":"completed","script_generation_status":"running","tts_status":"pending"}"""))
+        assertEquals("running", result.scriptStatus)
+        assertEquals("completed", result.translationStatus)
+        assertEquals("pending", result.audioStatus)
+        assertTrue(result.detail.contains("Waiting for GPU capacity"))
+        assertTrue(result.detail.contains("Translating (LLM) · completed"))
+        assertEquals(result.detail, GenerationStatus.fromJson(result.json()).detail)
+    }
+
+    @Test fun clipsRequireDetectedLanguageToBeReady() {
+        val clips = api.parseVoices(JSONObject("""{"Your Uploads":{"Alex":{"clips":[
+            {"id":"pending","name":"Alex.wav","language":null},
+            {"id":"ready","name":"Alex.wav","language":"en"},
+            {"id":"missing","name":"Alex.wav"}
+        ]}}}""")).single().clips
+        assertFalse(clips[0].ready)
+        assertTrue(clips[1].ready)
+        assertFalse(clips[2].ready)
+    }
+
     @Test fun statusHandlesMissingAndNullGenerationDetails() {
         val result = GenerationStatus.fromJson(JSONObject("""{"status":"queued","llm_status":null,"llama_status":null,"tts_status":null,"llama_duration_seconds":null}"""))
-        assertEquals("Waiting for a generation slot", result.detail)
+        assertEquals("Waiting for GPU capacity", result.detail)
         assertEquals("queued", result.responseFields.toMap()["status"])
         assertNull(result.llamaDurationSeconds)
         assertNull(result.ttsDurationSeconds)

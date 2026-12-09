@@ -15,7 +15,9 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import kotlin.coroutines.coroutineContext
 
-data class VoiceClip(val id: String, val name: String, val createdAt: Instant? = null)
+data class VoiceClip(val id: String, val name: String, val createdAt: Instant? = null, val language: String = "") {
+    val ready get() = language.isNotBlank()
+}
 data class Voice(val id: String, val name: String, val clips: List<VoiceClip>) {
     val category: String get() = id.substringBefore(':')
     val displayName: String get() = id.substringAfter(':').replace('_', ' ')
@@ -42,16 +44,17 @@ data class GenerationStatus(
     val status: String, val error: String?, val scriptStatus: String = "",
     val audioStatus: String = "", val llamaStatus: String = "",
     val llamaDurationSeconds: Double? = null, val ttsDurationSeconds: Double? = null,
-    val responseJson: String = ""
+    val responseJson: String = "", val translationStatus: String = ""
 ) {
     val detail: String get() = buildList {
         error?.takeIf { it.isNotBlank() }?.let { add(it) }
+        if (status == "queued") add("Waiting for GPU capacity")
+        if (translationStatus.isNotBlank()) add("Translating (LLM) · $translationStatus")
         if (scriptStatus.isNotBlank()) add("Writing script (LLM) · $scriptStatus")
         if (llamaStatus.isNotBlank()) add("Script model (Llama) · $llamaStatus")
         if (audioStatus.isNotBlank()) add("Creating audio (TTS) · $audioStatus")
         llamaDurationSeconds?.let { add("Script duration · $it s") }
         ttsDurationSeconds?.let { add("Audio duration · $it s") }
-        if (isEmpty() && status == "queued") add("Waiting for a generation slot")
     }.joinToString("\n")
 
     fun json(): JSONObject {
@@ -90,8 +93,8 @@ data class GenerationStatus(
             fun text(key: String) = if (j.isNull(key)) "" else j.optString(key)
             fun duration(key: String) = j.optDouble(key).takeIf { it.isFinite() && it >= 0 }
             return GenerationStatus(j.getString("status"), text("error").takeIf { it.isNotBlank() },
-                text("llm_status"), text("tts_status"), text("llama_status"),
-                duration("llama_duration_seconds"), duration("tts_duration_seconds"), j.toString())
+                text("script_generation_status").ifBlank { text("llm_status") }, text("tts_status"), text("llama_status"),
+                duration("llama_duration_seconds"), duration("tts_duration_seconds"), j.toString(), text("llm_translate_status"))
         }
     }
 }
@@ -165,7 +168,8 @@ class RingtoneApi(
                 Voice("$category:$contact", "$contact · $category", List(clips.length()) {
                     val clip = clips.getJSONObject(it)
                     VoiceClip(clip.getString("id"), clip.getString("name"),
-                        clip.optString("created_at").takeIf { it.isNotBlank() && it != "null" }?.let { date -> OffsetDateTime.parse(date).toInstant() })
+                        clip.optString("created_at").takeIf { it.isNotBlank() && it != "null" }?.let { date -> OffsetDateTime.parse(date).toInstant() },
+                        clip.optString("language").takeUnless { value -> value == "null" }.orEmpty())
                 })
             }
         }.toList()
