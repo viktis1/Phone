@@ -15,6 +15,10 @@
     <string name="contact_audio_stop_recording">Stop and save recording</string>
     <string name="contact_audio_saving">Saving recording…</string>
     <string name="contact_audio_upload">Upload voice recording</string>
+    <string name="recording_review_title">Upload recording for %1$s?</string>
+    <string name="recording_review_message">Listen to your saved recording before uploading it.</string>
+    <string name="recording_review_upload">Upload</string>
+    <string name="recording_review_later">Later</string>
     <string name="contact_audio_create">Create a ringtone</string>
     <string name="contact_audio_create_hint">Choose a voice and message on the next screen.</string>
     <string name="contact_audio_sign_in">Sign in to generate a ringtone.</string>

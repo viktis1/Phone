@@ -34,6 +34,7 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
     val status = MutableLiveData("Choose a contact to get started.")
     val recording = MutableLiveData(false)
     val stoppingRecording = MutableLiveData(false)
+    internal val recordingToReview = MutableLiveData<AddressBookContact?>(null)
     val saving = MutableLiveData(false)
     val loaded = MutableLiveData(false)
     private var recorder: ContactAudioRecorder? = null
@@ -306,7 +307,7 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startRecording() {
-        if (recording.value == true) return
+        if (recording.value == true || stoppingRecording.value == true || recordingToReview.value != null) return
         val contact = selectedContact ?: return
         val file = recordingFile(contact)
         val session = ContactAudioRecorder(getApplication(), file)
@@ -318,6 +319,7 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
             try {
                 session.record()
                 status.value = "Recording saved for ${contact.name}."
+                recordingToReview.value = contact
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 status.value = "Cannot record: ${e.message}"
@@ -337,6 +339,10 @@ class RingtoneViewModel(application: Application) : AndroidViewModel(application
 
     fun uploadRecording(onQueued: (String?) -> Unit = {}) {
         val contact = selectedContact ?: run { onQueued(null); return }
+        uploadRecording(contact, onQueued)
+    }
+
+    internal fun uploadRecording(contact: AddressBookContact, onQueued: (String?) -> Unit = {}) {
         val uid = auth.currentUser?.uid ?: run { onQueued(null); return }
         viewModelScope.launch {
             var queuedId: String? = null

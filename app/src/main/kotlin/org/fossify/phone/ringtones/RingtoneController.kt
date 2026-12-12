@@ -49,7 +49,11 @@ internal enum class ScreenAction { CONTACTS, RECIPIENT, RECORD, GENERATE, ASSIGN
 class RingtoneController(val host: MainActivity, savedState: Bundle?) :
     ContextWrapper(host), LifecycleOwner by host, DefaultLifecycleObserver {
     internal val model = ViewModelProvider(host)[RingtoneViewModel::class.java]
-    internal val audio = AudioPreview(host, { model.status.value = it }, { contactDialog?.refresh() })
+    internal val audio = AudioPreview(host, { model.status.value = it }, { playing ->
+        contactDialog?.refresh()
+        recordingReview?.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.setText(
+            if (playing) R.string.contact_audio_stop_playback else R.string.contact_audio_play_recording)
+    })
     private lateinit var content: LinearLayout
     private var rootView: View? = null
     private var signInButton: Button? = null
@@ -62,6 +66,7 @@ class RingtoneController(val host: MainActivity, savedState: Bundle?) :
     private val generateTab by lazy { GenerateScreen(this, savedState?.getString("ringtoneVoiceQuery").orEmpty()) }
     private val historyTab by lazy { HistoryScreen(this) }
     private var contactDialog: ContactRingtoneDialog? = null
+    private var recordingReview: androidx.appcompat.app.AlertDialog? = null
     private val statusViews = mutableListOf<WeakReference<TextView>>()
     private var pendingPermission = savedState?.getString("ringtonePermission")
     private var pendingAction = savedState?.getString("ringtoneAction")?.let(ScreenAction::valueOf)
@@ -95,8 +100,12 @@ class RingtoneController(val host: MainActivity, savedState: Bundle?) :
         host.lifecycle.addObserver(this)
         listOf(model.contactSelection, model.draft, model.voices, model.voiceRefreshError, model.refreshingVoices,
             model.contacts, model.items, model.callHistory, model.loaded, model.saving, model.recording,
-            model.stoppingRecording).forEach { state ->
-            state.observe(host) { currentScreen?.refresh?.invoke(); contactDialog?.refresh() }
+            model.stoppingRecording, model.recordingToReview).forEach { state ->
+            state.observe(host) {
+                currentScreen?.refresh?.invoke()
+                contactDialog?.refresh()
+                showRecordingReview()
+            }
         }
         model.loaded.observe(host) { updateAccount() }
         model.status.observe(host) { value ->
@@ -322,7 +331,43 @@ class RingtoneController(val host: MainActivity, savedState: Bundle?) :
         state.putString("ringtoneItem", pendingItem)
     }
 
+    private fun showRecordingReview() {
+        val contact = model.recordingToReview.value ?: return
+        if (recordingReview != null || model.recording.value == true || model.stoppingRecording.value == true ||
+            !host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
+        stopAudio()
+        val signedIn = auth.currentUser != null
+        val review = host.getAlertDialogBuilder()
+            .setTitle(getString(R.string.recording_review_title, contact.name))
+            .setMessage(if (signedIn) R.string.recording_review_message else R.string.contact_audio_upload_sign_in)
+            .setPositiveButton(R.string.recording_review_upload) { _, _ ->
+                stopAudio()
+                model.recordingToReview.value = null
+                model.uploadRecording(contact)
+            }
+            .setNegativeButton(R.string.recording_review_later, null)
+            .setNeutralButton(R.string.contact_audio_play_recording, null)
+            .create()
+        recordingReview = review
+        review.setOnDismissListener {
+            stopAudio()
+            recordingReview = null
+            if (!host.isChangingConfigurations) model.recordingToReview.value = null
+        }
+        review.showPhoneDialog()
+        review.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled = signedIn
+        review.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            if (audio.isActive) {
+                stopAudio()
+            } else {
+                audio.play(Uri.fromFile(model.recordingFile(contact)),
+                    getString(R.string.contact_audio_preview_description, contact.name))
+            }
+        }
+    }
+
     override fun onResume(owner: LifecycleOwner) {
+        showRecordingReview()
         if (hasPermission(Manifest.permission.READ_CONTACTS)) model.loadContacts()
         currentScreen?.refresh?.invoke()
     }
@@ -333,6 +378,7 @@ class RingtoneController(val host: MainActivity, savedState: Bundle?) :
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        recordingReview?.dismiss()
         contactDialog?.dismiss()
         stopAudio()
         statusViews.clear()
